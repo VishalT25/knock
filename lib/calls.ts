@@ -148,6 +148,7 @@ export async function openDoor(
     "all",
     {
       kind: "opened",
+      event: method === "auto" ? "autoOpened" : "opened",
       title: method === "auto" ? "Door auto-opened" : `Opened by ${who}`,
       body: method === "auto" ? `Auto-open (enabled by ${opts.autoByName ?? "someone"}) let the visitor in.` : "The door is open.",
       callId,
@@ -213,7 +214,7 @@ export async function startFallback(callId: string) {
     await q("UPDATE calls SET status = 'ringing', method = NULL, fallback_at = NULL, last_error = $2 WHERE id = $1 AND status = 'fallback'", [callId, (e as Error).message]);
     return false;
   }
-  await pushToUsers("all", { kind: "info", title: "Nobody opened the door", body: "Calling the backup number so they can open it.", callId, url: "/", tag: "knock-call" }, "info");
+  await pushToUsers("all", { kind: "info", event: "fallback", title: "Nobody opened the door", body: "Calling the backup number so they can open it.", callId, url: "/", tag: "knock-call" }, "info");
   return true;
 }
 
@@ -227,7 +228,7 @@ export async function handleHangup(callControlId: string) {
   );
   const r = rows[0];
   if (r?.status === "missed") {
-    await pushToUsers("all", { kind: "info", title: "Visitor left", body: "Nobody opened the door before they hung up.", callId: r.id, url: "/", tag: "knock-call" }, "info");
+    await pushToUsers("all", { kind: "info", event: "left", title: "Visitor left", body: "Nobody opened the door before they hung up.", callId: r.id, url: "/", tag: "knock-call" }, "info");
   }
   return r ? mapCall(r) : null;
 }

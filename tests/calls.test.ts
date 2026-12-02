@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { claimCall, escalate, getCall, handleHangup, notifyCall, openDoor, registerCall, runLifecycle, startFallback, tick } from "@/lib/calls";
-import { fakeTelephony, freshWorld, pushesTo } from "./helpers";
+import { fakeTelephony, freshWorld, optInAll, pushesTo } from "./helpers";
 
 let W: Awaited<ReturnType<typeof freshWorld>>;
 beforeEach(async () => { W = await freshWorld(); });
@@ -65,7 +65,8 @@ describe("claim-once", () => {
     expect(rows.find((r) => r.name === "Ben")!.expecting_until).not.toBeNull();
   });
 
-  it("tells everyone the door opened (to replace their notification)", async () => {
+  it("tells everyone who asked that the door opened (to replace their notification)", async () => {
+    await optInAll(W.q);
     const call = await newCall();
     await openDoor(call.id, { id: W.ids.Ben, name: "Ben" }, "button");
     for (const n of ["Ana", "Ben", "Cy"]) {
@@ -79,6 +80,7 @@ describe("claim-once", () => {
 
 describe("notification flow", () => {
   it("expecting users first, quiet pings to the rest, then escalation upgrades the rest once", async () => {
+    await optInAll(W.q);
     await W.q("UPDATE users SET expecting_until = now() + interval '10 minutes' WHERE id = $1", [W.ids.Ana]);
     const call = await newCall();
     await notifyCall(call.id);
@@ -114,7 +116,8 @@ describe("notification flow", () => {
     expect(pushesTo(W.ids.Cy, "ring")).toHaveLength(1);
   });
 
-  it("marks the call missed and tells everyone when the caller hangs up", async () => {
+  it("marks the call missed and tells everyone who asked when the caller hangs up", async () => {
+    await optInAll(W.q);
     const call = await newCall();
     await handleHangup("cc-1");
     expect((await getCall(call.id))?.status).toBe("missed");
@@ -122,8 +125,47 @@ describe("notification flow", () => {
   });
 });
 
+describe("optional notifications", () => {
+  it("are all off by default: nobody gets buzzed, opened or left pings, but the ring still arrives", async () => {
+    const call = await newCall();
+    await notifyCall(call.id);
+    await openDoor(call.id, { id: W.ids.Ana, name: "Ana" }, "button");
+    await handleHangup("cc-1");
+    const c2 = await newCall("cc-2");
+    await handleHangup("cc-2");
+    for (const n of ["Ana", "Ben", "Cy"]) {
+      expect(pushesTo(W.ids[n], "ring")).toHaveLength(1);
+      expect(pushesTo(W.ids[n], "quiet")).toHaveLength(0);
+      expect(pushesTo(W.ids[n], "opened")).toHaveLength(0);
+      expect(pushesTo(W.ids[n], "info")).toHaveLength(0);
+    }
+    expect(c2.id).toBeTruthy();
+  });
+
+  it("only reach the people who switched that one on", async () => {
+    await W.q("UPDATE users SET notify_prefs = '{\"opened\": true}'::jsonb WHERE id = $1", [W.ids.Ben]);
+    await W.q("UPDATE users SET notify_prefs = '{\"left\": true}'::jsonb WHERE id = $1", [W.ids.Cy]);
+    const call = await newCall();
+    await openDoor(call.id, { id: W.ids.Ana, name: "Ana" }, "button");
+    await newCall("cc-2");
+    await handleHangup("cc-2");
+    expect(pushesTo(W.ids.Ben, "opened")).toHaveLength(1);
+    expect(pushesTo(W.ids.Cy, "opened")).toHaveLength(0);
+    expect(pushesTo(W.ids.Cy, "info")).toHaveLength(1);
+    expect(pushesTo(W.ids.Ben, "info")).toHaveLength(0);
+  });
+
+  it("keep door opened by a person and door auto-opened separate", async () => {
+    await W.q("UPDATE users SET notify_prefs = '{\"autoOpened\": true}'::jsonb WHERE id = $1", [W.ids.Ben]);
+    const call = await newCall();
+    await openDoor(call.id, { id: W.ids.Ana, name: "Ana" }, "button");
+    expect(pushesTo(W.ids.Ben, "opened")).toHaveLength(0);
+  });
+});
+
 describe("fallback", () => {
-  it("transfers the held call to the fallback number after BACKUP_TIMEOUT, once", async () => {
+  it("transfers the held call to the fallback number after BACKUP_TIMEOUT, once, and only tells people who asked", async () => {
+    await W.q("UPDATE users SET notify_prefs = '{\"fallback\": true}'::jsonb WHERE id = $1", [W.ids.Ben]);
     await W.q("UPDATE household SET fallback_number = '+14155550100', backup_timeout = 20 WHERE id = 1");
     const call = await newCall();
     await tick(call.id, new Date(call.startedAt.getTime() + 10_000));
@@ -134,6 +176,8 @@ describe("fallback", () => {
     expect(c?.status).toBe("fallback");
     expect(c?.method).toBe("fallback");
     expect(W.calls.filter((x) => x.action === "transfer")).toEqual([{ action: "transfer", id: "cc-1", arg: "+14155550100" }]);
+    expect(pushesTo(W.ids.Ben, "info")).toHaveLength(1);
+    expect(pushesTo(W.ids.Ana, "info")).toHaveLength(0);
     // nobody can press OPEN after the call went to the fallback
     expect(await openDoor(call.id, { id: W.ids.Ana, name: "Ana" }, "button")).toMatchObject({ ok: false });
   });
@@ -154,7 +198,8 @@ describe("auto-open lifecycle", () => {
   const enable = (minutes: number, who = "Ana") =>
     W.q("INSERT INTO auto_open (id, until, enabled_by, enabled_by_name) VALUES (1, now() + make_interval(mins => $1), $2, $3) ON CONFLICT (id) DO UPDATE SET until = excluded.until, enabled_by = excluded.enabled_by, enabled_by_name = excluded.enabled_by_name", [minutes, W.ids[who], who]);
 
-  it("opens by itself while the window is active, logs it as auto, and tells everyone", async () => {
+  it("opens by itself while the window is active, logs it as auto, and tells everyone who asked", async () => {
+    await optInAll(W.q);
     await enable(10);
     const call = await newCall();
     await runLifecycle(call.id, { autoOpenDelayMs: 5 });

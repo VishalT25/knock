@@ -42,6 +42,11 @@ export async function freshWorld(users: { name: string; role?: string; push?: bo
   return { q, ids, calls };
 }
 
+/** Switch optional notifications on for everyone (they all start off). */
+export async function optInAll(q: (t: string, p?: unknown[]) => Promise<unknown>, prefs = { buzzed: true, opened: true, autoOpened: true, left: true, autoOn: true, autoOff: true, fallback: true }) {
+  await q("UPDATE users SET notify_prefs = $1::jsonb", [JSON.stringify(prefs)]);
+}
+
 export function pushesTo(userId: string, kind?: string) {
   return sentLog.filter((s) => s.userId === userId && (!kind || s.payload.kind === kind));
 }
