@@ -5,6 +5,7 @@ const webpush: typeof import("web-push") = ((webpushModule as unknown as { defau
 import { db } from "./db";
 import type { Mode } from "./routing";
 import { getVapid } from "./vapid-store";
+import { readPrefs, type NotifyEvent } from "./notify-prefs";
 
 let configuredFor = "";
 type Ready = { ok: true; source: "env" | "generated" } | { ok: false; message: string };
@@ -37,6 +38,8 @@ export type PushPayload = {
   callId?: string;
   url?: string;
   tag?: string;
+  /** Optional notifications carry the event they belong to; only people who switched it on receive it. */
+  event?: NotifyEvent;
 };
 
 export type PushSender = (sub: any, payload: PushPayload, opts: { urgency: "high" | "low" | "normal"; ttl: number }) => Promise<void>;
@@ -76,17 +79,18 @@ export async function sendToSubscription(sub: any, payload: PushPayload): Promis
 export function payloadFor(kind: "ring" | "quiet", callId: string): PushPayload {
   return kind === "ring"
     ? { kind: "ring", title: "Someone is at the door", body: "Tap to open the door.", callId, url: "/?open=1", tag: "knock-call" }
-    : { kind: "quiet", title: "Door buzzed", body: "Someone else is being notified.", callId, url: "/?open=1", tag: "knock-call" };
+    : { kind: "quiet", event: "buzzed", title: "Door buzzed", body: "Someone else is being notified.", callId, url: "/?open=1", tag: "knock-call" };
 }
 
 export async function pushToUsers(userIds: string[] | "all", payload: PushPayload, mode: Mode | "info" = "info") {
   const q = await db();
-  const rows =
+  const all =
     userIds === "all"
-      ? await q("SELECT d.id, d.user_id, d.push_sub FROM devices d WHERE d.revoked_at IS NULL AND d.push_sub IS NOT NULL")
+      ? await q("SELECT d.id, d.user_id, d.push_sub, u.notify_prefs FROM devices d JOIN users u ON u.id = d.user_id WHERE d.revoked_at IS NULL AND d.push_sub IS NOT NULL")
       : userIds.length === 0
         ? []
-        : await q("SELECT d.id, d.user_id, d.push_sub FROM devices d WHERE d.revoked_at IS NULL AND d.push_sub IS NOT NULL AND d.user_id = ANY($1::uuid[])", [userIds]);
+        : await q("SELECT d.id, d.user_id, d.push_sub, u.notify_prefs FROM devices d JOIN users u ON u.id = d.user_id WHERE d.revoked_at IS NULL AND d.push_sub IS NOT NULL AND d.user_id = ANY($1::uuid[])", [userIds]);
+  const rows = payload.event ? all.filter((r) => readPrefs(r.notify_prefs)[payload.event!]) : all;
   if (!sender && !(await configure()).ok) {
     for (const r of rows) sentLog.push({ userId: r.user_id, payload });
     return { sent: 0, skipped: rows.length };

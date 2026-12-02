@@ -13,6 +13,7 @@ import { InstallCard } from "@/components/InstallCard";
 import { UpdateNotice } from "@/components/UpdateNotice";
 import { ClaimAdmin } from "@/components/ClaimAdmin";
 import { QuietHoursCard } from "@/components/QuietHours";
+import { NotifyChoicesCard } from "@/components/NotifyChoices";
 
 type Settings = { householdName: string; timezone: string; unlockDigit: string; escalateAfter: number; backupTimeout: number; fallbackNumber: string; autoOpenMax: number; greeting: boolean };
 type Device = { id: string; userId: string; label: string | null; userName: string; push: boolean; lastSeen: string; isThisDevice: boolean };
@@ -36,6 +37,7 @@ export default function SettingsPage() {
       <h2 className="h-section">Notifications</h2>
       <InstallCard variant="settings" />
       <NotificationsCard />
+      <NotifyChoicesCard />
       <QuietHoursCard />
 
       <h2 className="h-section">App</h2>

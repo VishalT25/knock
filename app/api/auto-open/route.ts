@@ -11,7 +11,7 @@ export const POST = route(async (req: Request) => {
   if (!res.ok) throw new HttpError(400, res.error);
   await pushToUsers(
     "all",
-    { kind: "info", title: "Auto-open is ON", body: `${me.name} turned on auto-open for ${res.minutes} min. Calls will open by themselves.`, url: "/", tag: "knock-auto" },
+    { kind: "info", event: "autoOn", title: "Auto-open is ON", body: `${me.name} turned on auto-open for ${res.minutes} min. Calls will open by themselves.`, url: "/", tag: "knock-auto" },
     "info",
   );
   return Response.json({ ok: true, until: res.until.toISOString() });
@@ -20,7 +20,7 @@ export const POST = route(async (req: Request) => {
 export const DELETE = route(async () => {
   const me = await requireMe();
   if (await cancelAutoOpen()) {
-    await pushToUsers("all", { kind: "info", title: "Auto-open is OFF", body: `${me.name} cancelled auto-open.`, url: "/", tag: "knock-auto" }, "info");
+    await pushToUsers("all", { kind: "info", event: "autoOff", title: "Auto-open is OFF", body: `${me.name} cancelled auto-open.`, url: "/", tag: "knock-auto" }, "info");
   }
   return Response.json({ ok: true });
 });

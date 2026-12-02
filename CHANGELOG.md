@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- Choose which extra notifications you get (Settings, "What to hear about"): door buzzed, backup number called, opened by someone, door auto-opened, visitor left, auto-open on, auto-open off. All start off. "Someone is at the door" always arrives.
+- Door notifications left on screen after the door is opened (or the visitor leaves) are cleared when you open the app.
+
 ## 0.2.0
 - Admins can make other people admins, and take it away. Nobody can change their own role.
 - Install guide for iPhone and Android (`/install`), with prompts on the join page, Open screen and Settings.

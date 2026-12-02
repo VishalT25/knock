@@ -22,6 +22,15 @@ export function StateProvider({ children }: { children: React.ReactNode }) {
     setOnline(true);
   }, []);
 
+  // Clear door notifications that are out of date (e.g. a loud ring left on screen after someone else opened the door).
+  useEffect(() => {
+    if (!state || document.visibilityState !== "visible") return;
+    const ringing = state.call?.status === "ringing" ? state.call.id : null;
+    navigator.serviceWorker?.getRegistration().then((reg) => reg?.getNotifications({ tag: "knock-call" })).then((list) => {
+      list?.forEach((n) => { if (n.data?.callId !== ringing) n.close(); });
+    }).catch(() => {});
+  }, [state]);
+
   const bounce = useCallback(async () => {
     try {
       const s = await api<{ needsSetup: boolean }>("/api/setup");
